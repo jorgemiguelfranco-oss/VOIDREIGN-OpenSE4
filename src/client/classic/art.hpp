@@ -24,6 +24,8 @@
 #include <string_view>
 #include <vector>
 
+namespace opense4::game { struct SpaceObject; }
+
 namespace opense4::ruleset {
 struct VehicleSize;
 }
@@ -48,6 +50,7 @@ public:
     Art(const Art&) = delete;
     Art& operator=(const Art&) = delete;
 
+    bool orbitalTheme() const { return orbitalTheme_; }
     const assets::InstallFiles& files() const { return files_; }
     // Texture filtering for everything loaded from now on; a change reloads the cache.
     void setFilter(gfx::Filter filter);
@@ -76,6 +79,7 @@ public:
     // (the system panel keys black only for Mask Background Objs, docs/spec/06 §2.4).
     Sprite planet(int picture, bool colorKey = true);
     Sprite planetPortrait(int picture);
+    Sprite world(const game::SpaceObject& object,int picture,bool portrait,bool colorKey=true);
     // Components and facilities: Pic Num (1-based).
     Sprite component(int picNum);
     Sprite componentPortrait(int picNum);
@@ -170,6 +174,7 @@ private:
 
     gfx::Device& device_;
     assets::InstallFiles files_;
+    bool orbitalTheme_ = false;
     std::map<std::string, Texture> textures_;  // key: lowercase path + color-key flag; misses cached too
     std::map<std::string, std::optional<uint32_t>> swatches_;  // by style
     gfx::Filter filter_ = gfx::Filter::Linear;

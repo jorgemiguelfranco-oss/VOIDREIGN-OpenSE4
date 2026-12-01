@@ -162,7 +162,7 @@ Sprite vehiclePortrait(UiContext& ui, const game::Vehicle& v) {
     return ui.art.designPortrait(style, ui.rules().hull(s.design(v.design).hull), s.design(v.design).picture);
 }
 
-Sprite objectSprite(UiContext& ui, const game::SpaceObject& o) { return ui.art.planet(ui.rules().data().sectorObjectTypes[o.sectorType].picture); }
+Sprite objectSprite(UiContext& ui, const game::SpaceObject& o) { return ui.art.world(o,ui.rules().data().sectorObjectTypes[o.sectorType].picture,false); }
 
 std::string objectName(const game::GameState& s, game::ObjectId id, game::EmpireId viewer) {
     if (!id.valid() || id.index() >= s.galaxy.objects.size()) return {};
@@ -550,7 +550,7 @@ std::optional<ItemRef> planetReport(UiContext& ui, game::ObjectId planet, Report
             // top left, name centred over the right column, label lines with the value
             // indented below, the description, then the colony block in two columns.
             Pen pen(ui);
-            pen.sprite(ui.art.planetPortrait(type.picture), -5, -11, 128, 128);
+            pen.sprite(ui.art.world(o,type.picture,true), -5, -11, 128, 128);
             if (c) {
                 pen.sprite(ui.art.flag(s.empire(c->owner).race.style), -2, -6, 26, 18);
                 // A right-click on the owner's flag opens that empire's Race Report
@@ -767,7 +767,7 @@ void objectReport(UiContext& ui, game::ObjectId id, const game::GameState* state
     const game::GameState& s = state ? *state : ui.state();
     const game::SpaceObject& o = s.galaxy.object(id);
     title(ui, objectName(s, id, ui.session.player()));
-    image(ui, ui.art.planetPortrait(ui.rules().data().sectorObjectTypes[o.sectorType].picture), {96, 96});
+    image(ui, ui.art.world(o,ui.rules().data().sectorObjectTypes[o.sectorType].picture,true), {96, 96});
     switch (o.kind) {
         case game::ObjectKind::Star:
         case game::ObjectKind::DestroyedStar:

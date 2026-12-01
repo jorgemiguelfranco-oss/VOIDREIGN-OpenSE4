@@ -1,0 +1,24 @@
+# layouts: both
+options --quick-start=Aurelian --empires=3 --systems=64 --seed=7 --open=none --layout=1024x768 --size=1600x900
+wait-screen game
+wait-for tag:atlas:expand
+click system:home
+screenshot command-deck.png
+click tag:atlas:expand
+wait-window galaxy-map
+assert-present tag:galaxy-map:map
+click item:Spaceports in=galaxy-map
+click item:Chokepoints in=galaxy-map
+screenshot expanded-atlas.png
+click tag:atlas:current
+wait-closed galaxy-map
+right-click tag:panel:galaxy
+wait-window galaxy-map
+key Escape
+wait-closed galaxy-map
+click tag:command:research
+wait-window research
+screenshot research.png
+key Escape
+wait-closed research
+assert-turn 0

@@ -1,0 +1,14 @@
+# layouts: both
+options --open=intro --layout=1024x768 --size=1600x900
+wait-for item:"Quick Start" in=front
+screenshot opening.png
+click item:More in=front
+wait-for item:Multiplayer in=front
+assert-present item:Tutorial in=front
+assert-present item:Mods in=front
+key Escape
+click item:"Quick Start" in=front
+wait-for item:"Begin Game" in=front
+screenshot empire-selection.png
+click item:Cancel in=front
+wait-for item:"Quick Start" in=front
