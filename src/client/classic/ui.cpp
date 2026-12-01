@@ -1,4 +1,5 @@
 #include "client/classic/ui.hpp"
+#include "client/classic/orbital_theme.hpp"
 
 #include "learn/ids.hpp"
 
@@ -322,8 +323,11 @@ bool classicButton(const Painter& ui, const char* label, Vec2 frameSize, int sty
     // under the pointer and while held the RowGrid texture lies behind the label.
     const uint32_t state = !enabled ? palette::kDisabled : held ? palette::kButtonHeld : hovered ? palette::kButtonHot : palette::kButton;
     const ImU32 line = imColor(state);
-    const ImU32 text = line;
+    const ImU32 text = ui.art.orbitalTheme() ? (enabled ? orbital::ivory : IM_COL32(136,147,149,255)) : line;
     const float h = lw * 0.5f;
+    if (ui.art.orbitalTheme()) {
+        orbital::control(dl,a,b,ui.k(),on,hovered,held,enabled,ImGui::IsItemFocused());
+    } else {
     if (hovered || held) {
         const int gw = std::max(1, int(frameSize.x)), gh = std::max(1, int(frameSize.y));
         if (Sprite grid = ui.art.region("Pictures/Game/Dialogs/Rowgrid.bmp", 0, 0, gw, gh, false))
@@ -338,6 +342,7 @@ bool classicButton(const Painter& ui, const char* label, Vec2 frameSize, int sty
         frameRect(dl, {a.x + h, a.y + h}, {b.x - h, b.y - h}, line, lw);
     }
 
+    }
     ImGui::PushFont(ui.fonts.bold, ui.fontPx(kTitleSize));
     const std::string_view caption(label, size_t(labelEnd(label) - label));
     const float lamp = ui.px(13), gap = ui.px(3);
@@ -425,6 +430,40 @@ void drawWindowFrame(const Painter& ui, ImDrawList* dl, const Rect& r, const cha
         const ImVec2 a = P(x0, y0), b = P(x1, y1);
         frameRect(dl, {a.x + h, a.y + h}, {b.x - h, b.y - h}, imColor(c), lw);
     };
+    if (ui.art.orbitalTheme()) {
+        const auto deep = IM_COL32(8,16,20,255), light = IM_COL32(23,36,39,255);
+        dl->AddRectFilledMultiColor(P(0,0),P(w,ht),light,deep,deep,deep);
+        dl->AddRect(P(0,0),P(w,ht),IM_COL32(75,88,87,255));
+        if (buttonColumn > 0 && title && ht >= 360) {
+            const std::string_view name(title);
+            const char* scene = nullptr;
+            if (name == "Ministers" || name == "Empires" || name == "Council & Command" || name == "Empire Status")
+                scene = "Pictures/Game/Screens/CouncilChamber.jpg";
+            else if (name == "Designs" || name == "Construction Queues" || name == "Ships\\Units")
+                scene = "Pictures/Game/Screens/FleetDock.jpg";
+            else if (name == "Research" || name == "Technology Tree" || name == "Log")
+                scene = "Pictures/Game/Screens/SurveySite.jpg";
+            if (scene) {
+                if (const Sprite art = ui.art.image(scene,false)) {
+                    const float side = std::min(buttonColumn+18,ht-38);
+                    const auto a = P(w-side,ht-side), b = P(w,ht);
+                    dl->AddImage(ImTextureRef(static_cast<ImTextureID>(art.tex.value)),a,b,
+                                 {0,0},{1,1},IM_COL32(162,171,171,200));
+                    dl->AddRectFilledMultiColor(a,b,deep,deep,IM_COL32(8,16,20,45),IM_COL32(8,16,20,45));
+                }
+            }
+        }
+        if (title && *title) {
+            dl->AddRectFilled(P(0,5),P(3,29),orbital::brass);
+            dl->AddText(ui.fonts.bold,ui.fontPx(kTitleSize),P(16,7),orbital::ivory,title,labelEnd(title));
+            dl->AddLine(P(14,32),P(w-14,32),IM_COL32(76,92,91,180));
+        }
+        if (buttonColumn > 0) {
+            const float split = w - buttonColumn - 22;
+            dl->AddLine(P(split,38),P(split,ht-10),IM_COL32(73,90,90,155));
+        }
+        return;
+    }
     dl->AddRectFilled(P(0, 0), P(w, ht), IM_COL32_BLACK);
     if (!title && buttonColumn <= 0) {
         // Menus without a title (the Game Menu) have a plain double box.
@@ -696,7 +735,7 @@ ImVec2 Dialog::skipSlots(int n) {
 void Dialog::spacer() {
     ImGui::SetCursorPos(ImVec2(0, ui_.px(float(nextSlot_) * pitch_)));
     ++nextSlot_;
-    emptySlot(ui_, {buttonColumn_, buttonH_});
+    if (!ui_.art.orbitalTheme()) emptySlot(ui_, {buttonColumn_, buttonH_});
 }
 
 bool Dialog::close() { return close(true, "Close"); }
@@ -714,7 +753,7 @@ bool Dialog::close(bool enabled, const char* label) {
     const bool clicked = classicButton(ui_, label, {buttonColumn_, buttonH_}, 0, false, enabled);
     if (game_ && game_->drawing) game_->tagItem(std::string(windowId(*game_->drawing)) + ":close");
     const float below = closeY + kSlotPitch;
-    if (buttonColumn_ >= 150 && room + kButtonH - below > 40)
+    if (!ui_.art.orbitalTheme() && buttonColumn_ >= 150 && room + kButtonH - below > 40)
         if (Sprite filler = ui_.art.image("Pictures/Game/Screens/1024X768/RightFiller.bmp", false)) {
             // Tile the filler across the column below Close.
             const ImVec2 origin = ImGui::GetWindowPos();

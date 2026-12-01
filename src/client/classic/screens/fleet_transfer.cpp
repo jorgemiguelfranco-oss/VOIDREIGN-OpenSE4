@@ -11,6 +11,7 @@
 #include "client/classic/screens/list_widgets.hpp"
 #include "client/classic/screens/ships_common.hpp"
 
+#include "client/script/items.hpp"
 #include "game/design.hpp"
 
 #include <algorithm>
@@ -191,6 +192,7 @@ private:
             if (f->formation < formations.size()) detail = formations[f->formation].name;
             if (f->strategy < strategies.size()) detail += (detail.empty() ? "" : ", ") + strategies[f->strategy].name;
             const RowClick c = row(ui, 1000000 + static_cast<int>(f->id.value), fleetMini(ui), f->name, detail, st);
+            script::reportItem(f->name);
             if (c.left) selected_ = f->id;
             // A right click opens the Fleet Report, except in the Combat
             // Simulator, where it opens nothing (spec 06 §1.10.4, confirmed: binary).

@@ -37,7 +37,11 @@ public:
         // area; the map in a #647EC7 frame (22,43)-(565,418) of the window, its
         // grid every 8 px; under it, in small label-blue type right-aligned to
         // x 565, the hint; on the line under it the hovered system's notes.
-        Dialog d(ui, "Galaxy Map", DialogSize::Large, 190.0f, false);
+        const bool atlas = ui.art.orbitalTheme();
+        const Vec2 size = Vec2{ui.map.width()-24,frameH()-26};
+        const float mapWidth = atlas ? size.x - 236 : 544;
+        const float mapHeight = atlas ? size.y - 118 : 376;
+        Dialog d = atlas ? Dialog(ui,"Galaxy Map",size,190.f) : Dialog(ui,"Galaxy Map",DialogSize::Large,190.f,false);
         if (!d.open()) return d.keepOpen();
         const game::GameState& s = ui.state();
         const game::Empire& me = ui.me();
@@ -50,7 +54,7 @@ public:
             started_ = true;
         }
         bool keep = true;
-        d.beginContent(576);
+        d.beginContent(mapWidth + 32);
 
         QuadrantMapOptions opt;
         opt.overlay = destination ? MapOverlay::Presence : overlay_;
@@ -58,11 +62,11 @@ public:
         opt.distances = destination ? destinationDistances_ : distances_;
         if (!destination && showChokepoints_) opt.chokepoints = game::exploredChokepoints(s.galaxy, me);
         opt.frameColor = palette::kFrameLight;
-        opt.nearestAnywhere = true;   // a click anywhere takes the nearest system, explored or not (§2.6)
-        if (destination) opt.current = origin_;
+        opt.nearestAnywhere = !atlas;   // a click anywhere takes the nearest system, explored or not (§2.6)
+        if (destination || atlas) opt.current = origin_;
         ImGui::SetCursorScreenPos(d.at({22, 43}));
-        const QuadrantMapResult r = quadrantMap(ui, "##map", {544, 376}, opt);
-        ui.tag("galaxy-map:map", d.at({22, 43}), d.at({566, 419}));   // for lessons
+        const QuadrantMapResult r = quadrantMap(ui, "##map", {mapWidth, mapHeight}, opt);
+        ui.tag("galaxy-map:map", d.at({22, 43}), d.at({22 + mapWidth, 43 + mapHeight}));   // for lessons
         hovered_ = r.hovered;
         if (r.clicked) {
             if (destination) {
@@ -70,18 +74,23 @@ public:
                 const std::function<void(game::SystemId)> pick = pickSystem_;
                 if (pick) pick(*r.clicked);
                 keep = false;
+            } else if (atlas) {
+                ui.requests.showSystem = *r.clicked;
+                keep = false;
             } else {
                 openNotes(ui, *r.clicked);
             }
         }
-        textRightAt(ui, d, ui.fonts.small, kSmallSize, kSmallLead, {565, 427}, imColor(palette::kLabel),
-                    destination ? "(click on a system to choose it as the destination)" : "(click on a system to set its player notes)");
+        if (atlas && !destination && r.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+            openNotes(ui,*r.hovered);
+        textRightAt(ui, d, ui.fonts.medium, atlas ? 14.f : kSmallSize, kSmallLead, {21 + mapWidth,51 + mapHeight}, imColor(palette::kLabel),
+                    destination ? "(click on a system to choose it as the destination)" : atlas ? "Select a star to view its system. Right-click for notes." : "(click on a system to set its player notes)");
 
         // The line under the hint: the hovered system's notes (ours: its name
         // before them when it is explored), or in destination mode what the
         // distances count from.
-        ImGui::SetCursorScreenPos(d.at({22, 441}));
-        ImGui::BeginChild("##notes", ui.size({544, 22}), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+        ImGui::SetCursorScreenPos(d.at({22,65 + mapHeight}));
+        ImGui::BeginChild("##notes", ui.size({mapWidth,22}), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
         if (destination) {
             ImGui::TextColored(kLabelBlue, "All distances are in light-years from the system under the pointer.");
         } else if (!error_.empty()) {

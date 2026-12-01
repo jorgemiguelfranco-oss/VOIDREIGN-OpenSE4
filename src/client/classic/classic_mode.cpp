@@ -1143,6 +1143,20 @@ void ClassicMode::restyle() {
     // plain theme in place of the classic look.
     applyTheme(1.0f);
     applyClassicStyle();
+    if (art_ && art_->orbitalTheme()) {
+        auto* c = ImGui::GetStyle().Colors;
+        c[ImGuiCol_PopupBg] = imColorV(0x101d22);
+        c[ImGuiCol_FrameBg] = imColorV(0x192a30);
+        c[ImGuiCol_Button] = imColorV(0x22343a);
+        c[ImGuiCol_Header] = imColorV(0x384849);
+        for (auto item : {ImGuiCol_HeaderHovered, ImGuiCol_ButtonHovered, ImGuiCol_FrameBgHovered})
+            c[item] = imColorV(0x395457);
+        for (auto item : {ImGuiCol_HeaderActive, ImGuiCol_ButtonActive, ImGuiCol_FrameBgActive})
+            c[item] = imColorV(0x62523a);
+        c[ImGuiCol_CheckMark] = c[ImGuiCol_NavCursor] = imColorV(0xe8be73);
+        c[ImGuiCol_Border] = c[ImGuiCol_Separator] = imColorV(0x405257);
+        c[ImGuiCol_PlotHistogram] = imColorV(0x76aaa6);
+    }
 }
 
 void ClassicMode::background() {

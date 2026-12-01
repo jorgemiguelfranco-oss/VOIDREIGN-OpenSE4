@@ -1,4 +1,6 @@
 #include "client/classic/main_window.hpp"
+#include "client/classic/orbital_theme.hpp"
+#include "client/classic/atlas_projection.hpp"
 
 #include "client/app_settings.hpp"
 #include "client/audio.hpp"
@@ -57,6 +59,8 @@ struct Geometry {
     std::optional<Rect> gap;   // more filler where a wider frame leaves room beside the report
     float divider = 655;       // x of the Middle strip between the system view and the right panels
     std::optional<float> wideDivider;  // second Middle strip (wide layout)
+    bool orbital = false;
+    AtlasProjection chart{};
     bool wide = false;  // side-by-side report and galaxy map
     bool extended = false;  // a wider frame than the layout's
 };
@@ -65,7 +69,8 @@ Geometry geo;
 // OpenSE4's AI notes view: the colour of its marks and notes (ours).
 constexpr uint32_t kAiNoteRgb = 0xffdc5a;
 
-void layOut(float left, float right) {
+void layOut(const UiContext& ui) {
+    const float left = ui.map.left, right = ui.map.right;
     Geometry g;
     const LayoutGeometry& l = layoutGeometry();
     g.layout = &l;
@@ -109,6 +114,16 @@ void layOut(float left, float right) {
             if (x1 - 286 - x0 > 4) g.gap = Rect{{x0 - 1, 107}, {x1 - 289, 472}};
             g.galaxyPanel = Rect{{x0, 479}, {right - 11, 763}};
         }
+    }
+    g.orbital = ui.art.orbitalTheme();
+    if (g.orbital) {
+        // Give widescreen space to the chart, instead of compressing it into a tall strip.
+        if (g.wide) {
+            g.galaxyPanel = {{left + 671, 443}, {right - 12, 762}};
+            g.reportPanel = {{left + 671, 117}, {right - 12, 433}};
+        }
+        const Rect plot{g.galaxyPanel.min+Vec2{16,40},g.galaxyPanel.max-Vec2{16,14}};
+        g.chart = fitAtlas(plot,ui.state().galaxy.systems);
     }
     geo = g;
 }
@@ -217,6 +232,7 @@ struct GalaxyGrid {
     float cw = 1, ch = 1;
 };
 GalaxyGrid galaxyGrid() {
+    if (geo.orbital) return {geo.chart.origin,geo.chart.cw,geo.chart.ch};
     if (geo.wide) {
         // Our tall panel beside the report (wide frames): square cells, centred.
         const map_style::GridCell c = map_style::gridCell(int(geo.galaxyPanel.size().x), int(geo.galaxyPanel.size().y));
@@ -1349,7 +1365,7 @@ void MainWindow::runOrderNow(UiContext& ui, OrderId id) {
 // ---- Frame update ------------------------------------------------------------------------
 
 void MainWindow::update(UiContext& ui, bool blocked) {
-    layOut(ui.map.left, ui.map.right);
+    layOut(ui);
     trackMovement(ui);
     // The moves of the order given are over (or none came): the main window
     // takes every input again (spec 06 §2.4 "Input"). A picker the click
@@ -1399,6 +1415,7 @@ void MainWindow::update(UiContext& ui, bool blocked) {
     // The spec's report region, from just inside the frame rail (ours starts 4 px right and 8 px below).
     ui.tagFrame("panel:report-area", Rect{geo.reportPanel.min - Vec2{4, 8}, geo.reportPanel.max});
     ui.tagFrame("panel:galaxy", geo.galaxyPanel);
+    if (geo.orbital) ui.tagFrame("atlas:expand", {geo.galaxyPanel.min, {geo.galaxyPanel.max.x,geo.galaxyPanel.min.y+28}});
     // And the homeworld's sector, while its system is shown.
     for (const auto& c : ui.state().colonies)
         if (c && c->owner == ui.session.player() && c->homeworld)
@@ -1568,6 +1585,8 @@ void MainWindow::commandPanel(UiContext& ui) {
                                             ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoBringToFrontOnFocus | blockedFlags());
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float x0 = geo.left;
+    const bool ribbon = geo.orbital && l.layout == ScreenLayout::Large;
+    const float commandW = (geo.commandArea.size().x-84)/float(kCommands.size());
     // While the movement log plays the command buttons and selectors are disabled (§7 Q51).
     const bool replaying = replay_.active();
     // After an order given by a click on the map no button acts until its
@@ -1585,13 +1604,19 @@ void MainWindow::commandPanel(UiContext& ui) {
     // Command buttons: 34-px cells from (13, 36).
     for (size_t i = 0; i < kCommands.size(); ++i) {
         const CommandButton& b = kCommands[i];
-        const Vec2 at{x0 + 13 + float(i % 6) * 34, 36 + float(i / 6) * 34};
+        const Vec2 at = ribbon ? Vec2{x0+8+float(i)*commandW,33} :
+            Vec2{x0+13+float(i%6)*34,36+float(i/6)*34};
         ImGui::PushID(int(i));
-        const auto [clicked, hovered] = hit("cmd", at, {34, 34}, !replaying);
+        const auto [clicked, hovered] = hit("cmd", at, ribbon ? Vec2{commandW-2,30} : Vec2{34,34}, !replaying);
         ImGui::PopID();
         ui.tagItem(b.screen ? "command:" + std::string(windowId(*b.screen)) : std::string("button:end-turn"));
         const int state = hovered ? (ImGui::IsMouseDown(ImGuiMouseButton_Left) ? 2 : 1) : 0;
-        drawAt(ui, dl, ui.art.commandButton(b.icon, state), at, {34, 34});
+        if (ribbon) {
+            static constexpr const char* names[]{"Menu","Designs","Planets","Colonies","Ships","Industry","Research","Diplomacy","Journal","Empire","Help","End turn"};
+            const Vec2 end = at + Vec2{commandW-2,30};
+            orbital::control(dl,ui.at(at),ui.at(end),ui.k(),!b.screen,hovered,state==2,!replaying,ImGui::IsItemFocused());
+            drawFitted(ui.painter(),dl,ui.fonts.medium,15,ui.at(at+Vec2{5,5}),ui.px(commandW-12),orbital::ivory,names[i]);
+        } else drawAt(ui, dl, ui.art.commandButton(b.icon, state), at, {34, 34});
         if (hovered) {
             hintName_ = b.name;
             hintKey_ = hintKey(b.key);
@@ -1626,6 +1651,9 @@ void MainWindow::commandPanel(UiContext& ui) {
     // Orders on another page: their lesson tags outline the arrow that leads there, the
     // shorter way round (ours); the lesson says to press it (UiTag::pager).
     std::array<std::vector<std::string>, 2> pagerTags;
+    const int availableOrders = static_cast<int>(std::count(lit.begin(),lit.end(),true)) + int(modOrdersLit);
+    const float orderWidth = std::min(154.f,(geo.commandArea.size().x-84)/float(std::max(availableOrders,1)));
+    float orderX = x0+10;
     for (size_t col = 0; col < kOrderStrip.size(); ++col)
         for (size_t row = 0; row < 2; ++row) {
             const OrderSlot& slot = kOrderStrip[col][row];
@@ -1638,11 +1666,15 @@ void MainWindow::commandPanel(UiContext& ui) {
                 }
                 continue;
             }
-            const Vec2 at{stripX + float(place.column) * 34, 36 + float(place.row) * 34};
+
             const bool modSlot = !slot.order.has_value();
             const bool enabled = modSlot ? modOrdersLit : lit[static_cast<size_t>(*slot.order)];
+            if (ribbon && !enabled) continue;
+            const float iconSize = ribbon ? std::min(28.f,orderWidth) : 34.f;
+            const Vec2 at = ribbon ? Vec2{orderX,70} : Vec2{stripX+float(place.column)*34,36+float(place.row)*34};
+            if (ribbon) orderX += orderWidth;
             ImGui::PushID(int(col * 2 + row) + 100);
-            const auto [clicked, hovered] = hit("order", at, {34, 34});
+            const auto [clicked, hovered] = hit("order", at, ribbon ? Vec2{orderWidth-1,30} : Vec2{34,34});
             ImGui::PopID();
             if (modSlot && modOrdersLit) script::reportItem("Mod Orders", ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
             if (!tagId.empty()) ui.tagItem("order:" + std::string(tagId));
@@ -1651,7 +1683,12 @@ void MainWindow::commandPanel(UiContext& ui) {
             if (enabled && slot.order == OrderId::RepeatOrders) on = f ? game::fleetRepeats(s, *f) : v && v->repeatOrders;
             if (enabled && slot.order == OrderId::Minister) on = tagged_.empty() && (f ? f->minister : v ? v->minister : c && c->minister);
             const int state = !enabled ? 3 : on ? 2 : hovered ? 1 : 0;
-            drawAt(ui, dl, orderCell(ui.art, slot.band, slot.column, state), at, {34, 34});
+            drawAt(ui, dl, orderCell(ui.art, slot.band, slot.column, state), at, {iconSize,iconSize});
+            if (ribbon && orderWidth > 65) {
+                const auto label = slot.order ? orderName(*slot.order) : "Mod Orders";
+                drawFitted(ui.painter(),dl,ui.fonts.medium,13,ui.at(at+Vec2{iconSize+3,5}),
+                           ui.px(orderWidth-iconSize-7),orbital::ivory,label);
+            }
             if (hovered && slot.order) {
                 hintName_ = orderName(*slot.order);
                 if (const auto a = orderAction(*slot.order)) hintKey_ = hintKey(*a);
@@ -1667,11 +1704,11 @@ void MainWindow::commandPanel(UiContext& ui) {
                 }
             }
         }
-    ui.tagFrame("panel:commands", Rect{{x0 + 13, 36}, {x0 + 13 + 6 * 34, 36 + 2 * 34}});
-    ui.tagFrame("panel:orders", Rect{{stripX, 36}, {stripX + float(l.orderColumns) * 34, 36 + 2 * 34}});
+    ui.tagFrame("panel:commands", ribbon ? Rect{{x0+8,33},{geo.selectors.x-4,63}} : Rect{{x0 + 13, 36}, {x0 + 13 + 6 * 34, 36 + 2 * 34}});
+    ui.tagFrame("panel:orders", ribbon ? Rect{{x0+8,68},{geo.selectors.x-4,101}} : Rect{{stripX, 36}, {stripX + float(l.orderColumns) * 34, 36 + 2 * 34}});
     // Page arrows at both ends: they turn the pages at 800x600 (wrapping) and are dim at 1024x768.
     const bool paging = l.orderPages > 1;
-    for (const int side : {0, 1}) {
+    if (!ribbon) for (const int side : {0, 1}) {
         const Vec2 at = pagerAt[size_t(side)];
         ImGui::PushID(400 + side);
         const auto [clicked, hovered] = hit("pager", at, {14, 50}, paging);
@@ -2150,6 +2187,14 @@ void MainWindow::overlayText(UiContext& ui) {
 
     // The hovered system on the galaxy panel: its name in cyan, in the Body face,
     // at the first corner that fits (§2.6, §5.4).
+    if (geo.orbital) {
+        const auto& chart = geo.galaxyPanel;
+        const Vec2 label = chart.min + Vec2{8,5};
+        put(button,kTitleSize,label,IM_COL32(240,232,210,255),"Star Atlas");
+        if (ui.me().hasExplored(shown_) && chart.size().x > 310)
+            put(body,kTextSize,label+Vec2{100,2},IM_COL32(178,199,196,255),sys.name);
+        put(body,kTextSize,{chart.max.x-86,label.y+2},IM_COL32(234,194,125,255),"Expand atlas");
+    }
     if (galaxyHover_) {
         const GalaxyGrid g = galaxyGrid();
         const game::StarSystem& h = s.galaxy.system(*galaxyHover_);
@@ -2361,7 +2406,7 @@ void MainWindow::mouse(UiContext& ui) {
     if (!left && !right) return;
 
     if (geo.galaxyPanel.contains(p)) {
-        if (right) {
+        if (right || (geo.orbital && p.y < geo.galaxyPanel.min.y + 29)) {
             ScreenArgs args;
             args.location = game::Location{shown_, {}};
             ui.open(ScreenId::GalaxyMap, args);
@@ -2524,7 +2569,7 @@ void MainWindow::hotkeys(UiContext& ui) {
 // ---- World rendering -----------------------------------------------------------------------
 
 void MainWindow::render(gfx::Renderer2D& r, UiContext& ui) {
-    layOut(ui.map.left, ui.map.right);
+    layOut(ui);
     trackMovement(ui);
     // The sector list holds pointers into the game's vehicles, made in
     // update(). Whatever changed the game since (a turn ended, a battle
@@ -2535,11 +2580,19 @@ void MainWindow::render(gfx::Renderer2D& r, UiContext& ui) {
     if (sectorsRevision_ != ui.session.revision() || sectorsVehicles_ != ui.state().vehicles.data() || sectorsGone_ != goneRevision_) prepareSectors(ui);
     r.rect(Rect{{geo.left, 0}, {geo.right, frameH()}}, Color::hex(0x000000));
     drawSystem(r, ui);
-    drawGalaxy(r, ui);
+    if (!geo.orbital) drawGalaxy(r, ui);
     drawFrame(r, ui);
+    if (geo.orbital) drawGalaxy(r, ui);
 }
 
 void MainWindow::drawFrame(gfx::Renderer2D& r, UiContext& ui) {
+    if (geo.orbital) {
+        r.rect(geo.commandArea,rgb(0x0e1c21));
+        r.rect(geo.reportPanel,rgb(0x101e23));
+        r.line({geo.left,29},{geo.right,29},1,rgb(0x7d7158));
+        r.rectOutline(geo.systemPanel,1,rgb(0x3e555a));
+        return;
+    }
     // The original's frame strips at their places (§2.1); black is see-through.
     const LayoutGeometry& l = *geo.layout;
     auto strip = [&](const char* name) { return ui.art.image(std::string(l.screens) + name); };
@@ -3054,7 +3107,7 @@ void MainWindow::drawSystem(gfx::Renderer2D& r, UiContext& ui) {
             if (!sec.view.stellar) continue;
             const game::SpaceObject& o = s.galaxy.object(*sec.view.stellar);
             const Vec2 square = spriteSquare(sec.sector);
-            if (!spriteAt(ui.art.planet(rules.data().sectorObjectTypes[o.sectorType].picture, keyed), square))
+            if (!spriteAt(ui.art.world(o,rules.data().sectorObjectTypes[o.sectorType].picture,false,keyed), square))
                 r.disc(square + Vec2{18, 18}, 12.0f, o.kind == game::ObjectKind::Star ? Color::hex(0xffe080) : Color::hex(0x8090a0));
         }
         // One planet's marks per sector: only the stellar object the sector
@@ -3246,9 +3299,24 @@ void MainWindow::drawGalaxy(gfx::Renderer2D& r, UiContext& ui) {
     const game::Galaxy& g = s.galaxy;
     const game::Empire& me = ui.me();
     const GalaxyGrid grid = galaxyGrid();
-    r.rect(geo.galaxyPanel, Color::hex(0x000000));
+    r.rect(geo.galaxyPanel, Color::hex(geo.orbital ? 0x09161d : 0x000000));
+    if (geo.orbital) {
+        const Rect& panel = geo.galaxyPanel;
+        const Rect field{{panel.min.x,panel.min.y+28},panel.max};
+        if (const Sprite dust = ui.art.image("Pictures/Game/Screens/AtlasDust.jpg",false))
+            r.sprite(dust.tex,field,dust.uv,rgb(0xb7c7ca));
+        r.rectOutline(panel,1,rgb(0x465851));
+        r.line(panel.min+Vec2{8,27},{panel.max.x-8,panel.min.y+27},1,rgb(0x42514f));
+        if (ui.options().galaxyGridLines) {
+            for (int i=1;i<5;++i) {
+                const float x=field.min.x+field.size().x*float(i)/5;
+                r.line({x,field.min.y},{x,field.min.y+5},1,rgb(0x708287));
+                r.line({x,field.max.y-5},{x,field.max.y},1,rgb(0x708287));
+            }
+        }
+    }
     // The 68 × 47 grid, with the empire option Show Grid Lines (§2.6).
-    if (ui.options().galaxyGridLines) {
+    if (!geo.orbital && ui.options().galaxyGridLines) {
         const Color c = rgb(map_style::kGrid);
         const float w = grid.cw * float(map_style::kGridColumns), h = grid.ch * float(map_style::kGridRows);
         for (int x = 0; x <= map_style::kGridColumns; ++x)
@@ -3263,29 +3331,46 @@ void MainWindow::drawGalaxy(gfx::Renderer2D& r, UiContext& ui) {
             const game::SystemId to = g.object(o.destination).system;
             const Vec2 a = galaxyCenter(grid, g.system(o.system)), b = galaxyCenter(grid, g.system(to));
             if (me.hasExplored(to)) {
-                r.line(a, b, 1.0f, rgb(map_style::kWarpLine));
+                r.line(a, b, 1.0f, rgb(geo.orbital ? 0x668d8d : map_style::kWarpLine));
             } else if (const float len = distance(a, b); len > 0.0f) {
-                r.line(a, a + (b - a) * (std::min(len, 2.0f * grid.cw) / len), 1.0f, rgb(map_style::kWarpLine));
+                r.line(a, a + (b - a) * (std::min(len, 2.0f * grid.cw) / len), 1.0f, rgb(geo.orbital ? 0x668d8d : map_style::kWarpLine));
             }
         }
 
     // One symbol per system, filling its cell, black inside.
     const auto presence = systemPresence(ui);
-    const float radius = std::max(1.5f, std::min(grid.cw, grid.ch) * 0.5f);
+    const float radius = geo.orbital ? std::clamp(grid.cw * .36f,2.f,5.f) : std::max(1.5f, std::min(grid.cw, grid.ch) * 0.5f);
     for (const game::StarSystem& sys : g.systems) {
         const Vec2 cell = galaxyCell(grid, sys);
         const Vec2 c = galaxyCenter(grid, sys);
         const map_style::Symbol sym = map_style::presenceSymbol(me.hasExplored(sys.id), presence[sys.id.index()], me.id);
         const Color col = sym.empire ? empireCol(s, *sym.empire) : rgb(sym.rgb);
         const bool current = sys.id == shown_;
-        if (sym.shape == map_style::Shape::Triangle) {
+        if (geo.orbital) {
+            if (me.hasExplored(sys.id)) r.glow(c,radius*2.6f,col);
+            if (sym.shape == map_style::Shape::Triangle)
+                r.triangle(c+Vec2{0,-radius},c+Vec2{radius,radius},c+Vec2{-radius,radius},col);
+            else if (me.hasExplored(sys.id)) r.disc(c,radius,col);
+            else {
+                r.disc(c,radius+1,rgb(0x091923));
+                r.disc(c,radius*.72f,rgb(0xb6ccd0));
+            }
+            if (current) {
+                const float d = radius+4;
+                const Color gold = rgb(0xf1c475);
+                r.line(c+Vec2{-d,0},c+Vec2{0,-d},1.6f,gold);
+                r.line(c+Vec2{0,-d},c+Vec2{d,0},1.6f,gold);
+                r.line(c+Vec2{d,0},c+Vec2{0,d},1.6f,gold);
+                r.line(c+Vec2{0,d},c+Vec2{-d,0},1.6f,gold);
+            }
+        } else if (sym.shape == map_style::Shape::Triangle) {
             r.triangle(cell + Vec2{0, grid.ch}, cell + Vec2{grid.cw, grid.ch}, cell + Vec2{grid.cw * 0.5f, 0}, col);
         } else {
             // The system shown in the system panel: the symbol filled with its colour.
             r.disc(c, radius, current ? col : Color::hex(0x000000));
             r.ring(c, radius, 1.0f, col);
         }
-        if (current) r.ring(c, radius + 2.0f, 1.0f, col);
+        if (current && !geo.orbital) r.ring(c, radius + 2.0f, 1.0f, col);
         if (galaxyHover_ && *galaxyHover_ == sys.id) r.ring(c, radius + 2.0f, 1.0f, rgb(map_style::kHover));
     }
     // The AI notes view: a yellow ring around each system something noted is in.

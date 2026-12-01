@@ -1,4 +1,5 @@
 #include "client/classic/frontend.hpp"
+#include "client/classic/orbital_theme.hpp"
 #include "client/classic/screens/list_widgets.hpp"
 #include "client/classic/pointers.hpp"
 
@@ -35,6 +36,16 @@ namespace opense4::client::classic {
 void introBackground(MenuContext& ctx) {
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     const ImVec2 a{0, 0}, b = ImGui::GetIO().DisplaySize;
+    if (ctx.art.orbitalTheme()) {
+        const Sprite bg = ctx.art.image(orbital::keyArt,false);
+        if (bg && b.x > 0 && b.y > 0) {
+            const float ratio = (b.x / b.y) / (bg.size.x / bg.size.y);
+            const float u = .5f * (1 - std::min(1.f,ratio));
+            const float v = .5f * (1 - std::min(1.f,1.f/ratio));
+            dl->AddImage(ImTextureRef(static_cast<ImTextureID>(bg.tex.value)),a,b,{u,v},{1-u,1-v});
+            return;
+        }
+    }
     if (Sprite bg = ctx.art.introPicture())
         dl->AddImage(ImTextureRef(static_cast<ImTextureID>(bg.tex.value)), a, b, ImVec2(bg.uv.min.x, bg.uv.min.y), ImVec2(bg.uv.max.x, bg.uv.max.y));
     else dl->AddRectFilled(a, b, IM_COL32(2, 4, 12, 255));
@@ -62,6 +73,10 @@ class IntroScreen final : public FrontScreen {
 public:
     void draw(MenuContext& ctx) override {
         background(ctx);
+        if (ctx.art.orbitalTheme()) {
+            drawOrbital(ctx);
+            return;
+        }
         // The original's intro (docs/spec/06 §1.1, §7 Q9): a black band along the
         // bottom with two rows of four buttons across the full width, the version
         // at the left and the loading state at the right. OpenSE4's own entries
@@ -149,6 +164,57 @@ public:
     }
 
 private:
+    void drawOrbital(MenuContext& ctx) {
+        const auto display = ImGui::GetIO().DisplaySize;
+        const float k = std::min(display.x/800.f,display.y/600.f);
+        if (k <= 0) return;
+        const ImVec2 anchor{display.x*.065f,display.y*.14f};
+        const auto last = settings().lastSavedGame;
+        std::error_code ec;
+        const bool resumeAvailable = !last.empty() && std::filesystem::is_regular_file(last,ec);
+        auto* dl = ImGui::GetBackgroundDrawList();
+        const auto dark = IM_COL32(4,12,16,185);
+        dl->AddRectFilledMultiColor({0,0},{display.x*.52f,display.y},dark,0,0,dark);
+        float letterX = anchor.x;
+        for (char letter : std::string_view("VOIDREIGN")) {
+            dl->AddText(ctx.fonts.bold,56*k,{letterX,anchor.y},orbital::ivory,&letter,&letter+1);
+            letterX += ctx.fonts.bold->CalcTextSizeA(56*k,FLT_MAX,0,&letter,&letter+1).x + 2.8f*k;
+        }
+        dl->AddLine({anchor.x,anchor.y+67*k},{anchor.x+40*k,anchor.y+67*k},orbital::brass,2*k);
+        ImGui::SetNextWindowPos({0,0});
+        ImGui::SetNextWindowSize(display);
+        ImGui::Begin("##orbitalIntro",nullptr,ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
+                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove);
+        float y = anchor.y + 85*k;
+        const float w = std::min(display.x*.39f,288*k);
+        auto entry = [&](const char* label,bool primary=false,bool enabled=true) {
+            const float h = (primary ? 46.f : 34.f)*k;
+            const bool hit = orbital::menuAction(label,{anchor.x,y},{w,h},ctx.fonts.medium,
+                                                   (primary ? 21.f : 17.f)*k,primary,enabled);
+            script::reportItem(label);
+            y += h + (primary ? 9.f : 1.f)*k;
+            return hit;
+        };
+        if (resumeAvailable && entry("Resume Game",true)) resume(ctx,last);
+        if (entry("Quick Start",!resumeAvailable)) ctx.go(FrontId::QuickStart);
+        if (entry("New Game")) ctx.go(FrontId::GameSetup);
+        if (entry("Load Game")) ctx.go(FrontId::LoadGame);
+        if (entry("Settings")) ctx.go(FrontId::Settings);
+        if (entry("More")) ImGui::OpenPopup("##moreFront");
+        if (ImGui::BeginPopup("##moreFront")) {
+            for (const auto& [label,id] : std::array<std::pair<const char*,FrontId>,6>{{
+                {"Tutorial",FrontId::Learn},{"Scenario",FrontId::LearnTraining},{"Multiplayer",FrontId::Multiplayer},
+                {"Mods",FrontId::Mods},{"Manual",FrontId::Manual},{"Credits",FrontId::Credits}}}) {
+                if (ImGui::MenuItem(label)) ctx.go(id);
+                script::reportItem(label);
+            }
+            ImGui::EndPopup();
+        }
+        if (entry("Quit Game")) ctx.quit();
+        errors(ctx,ctx.map.left,ctx.map.right,frameH()-690.f);
+        ImGui::End();
+    }
+
     // What went wrong (ours): a lesson or game that did not start, mods that
     // did not load. Over the picture, just above the band of buttons, on a
     // dark box so that it reads on any picture (drawn in the band's window it
@@ -285,8 +351,12 @@ public:
         setup::SetupArea a(ctx, "##quick", "Select Empire", setup::Decoration::None);
         if (!a.open()) return;
         const auto& presets = ctx.rules->racePresets();
-        a.heading({1, 43}, "Choose the empire you will lead");
-        a.heading({1, 59}, "by clicking its portrait.");
+        const bool gallery = ctx.art.orbitalTheme();
+        if (gallery && chosen_ < 0 && !styles_.empty()) chosen_ = static_cast<int>(styles_.front());
+        if (!gallery) {
+            a.heading({1,43},"Choose the empire you will lead");
+            a.heading({1,59},"by clicking its portrait.");
+        }
         constexpr size_t kPerPage = 8;
         const size_t pages = std::max<size_t>(1, (styles_.size() + kPerPage - 1) / kPerPage);
         page_ = std::min(page_, pages - 1);
@@ -296,7 +366,7 @@ public:
             const size_t index = styles_[at];
             const ruleset::RacePreset& p = presets[index];
             // The left column first: styles 1-4, then 5-8.
-            const Vec2 frame{k < 4 ? 230.0f : 506.0f, 14 + 132.0f * float(k % 4)};
+            const Vec2 frame = gallery ? Vec2{228.f+float(k%4)*140,40.f+float(k/4)*205} : Vec2{k < 4 ? 230.0f : 506.0f, 14 + 132.0f * float(k % 4)};
             a.place(frame);
             ImGui::PushID(static_cast<int>(index));
             if (ImGui::InvisibleButton("##portrait", a.size({128, 128}))) chosen_ = static_cast<int>(index);
@@ -307,12 +377,23 @@ public:
             a.picture(ctx.art.racePortrait(p.folder), frame, frame + Vec2{128, 128});
             const bool selected = static_cast<int>(index) == chosen_;
             a.box(frame, frame + Vec2{127, 127}, selected ? 0xffdc5a : setup::kBoxRgb);
+            if (gallery) {
+                a.textWrapped(frame+Vec2{1,137},name,128,selected ? 0xf0c883 : 0xe9ece7,setup::Face::Body);
+                if (twice) { begin(ctx,index); return; }
+                continue;
+            }
             const float nameH = a.textWrapped(frame + Vec2{134, 3}, name, 134, setup::kWhite);
             a.textWrapped(frame + Vec2{134, 5 + nameH}, p.description, 132, setup::kExplainRgb, setup::Face::Small);
             if (twice) {
                 begin(ctx, index);
                 return;
             }
+        }
+        if (gallery && chosen_ >= 0 && size_t(chosen_) < presets.size()) {
+            const auto& choice = presets[size_t(chosen_)];
+            a.picture(ctx.art.racePortrait(choice.folder),{3,68},{195,260});
+            const float height = a.textWrapped({3,276},empireName(choice),195,0xebd2a4,setup::Face::Title);
+            a.textWrapped({3,285+height},choice.description,195,0xc3cfce,setup::Face::Body);
         }
         if (a.arrow("##pageup", {766, 9}, true, page_ > 0)) --page_;
         if (a.arrow("##pagedown", {766, 516}, false, page_ + 1 < pages)) ++page_;

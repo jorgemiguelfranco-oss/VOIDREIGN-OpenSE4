@@ -1,4 +1,6 @@
 #include "client/classic/art.hpp"
+#include "client/classic/orbital_theme.hpp"
+#include "game/galaxy.hpp"
 #include "client/classic/layout.hpp"
 
 #include "core/rng.hpp"
@@ -34,7 +36,7 @@ std::string systemFile(std::string_view bitmap) {
 
 } // namespace
 
-Art::Art(gfx::Device& device, assets::InstallFiles files) : device_(device), files_(std::move(files)) {}
+Art::Art(gfx::Device& device, assets::InstallFiles files) : device_(device), files_(std::move(files)), orbitalTheme_(files_.findPicture(orbital::keyArt).has_value()) {}
 
 Art::~Art() {
     if (gColorSource == this) gColorSource = nullptr;
@@ -192,6 +194,22 @@ Sprite Art::cut(std::string_view sheetName, bool colorKey, int x, int y, int w, 
 }
 
 Sprite Art::planet(int picture, bool colorKey) { return cell("Pictures/Planets/Planets.bmp", picture, 36, 36, colorKey); }
+
+Sprite Art::world(const game::SpaceObject& object,int picture,bool portrait,bool colorKey) {
+    if (orbitalTheme_) {
+        int tile = -1;
+        if (object.kind == game::ObjectKind::Star && (object.starColor == "Yellow" || object.starColor == "Orange"))
+            tile = 0;
+        if (object.kind == game::ObjectKind::Planet) {
+            if (object.surface == "Ice") tile = 3;
+            else if (object.surface == "Gas Giant") tile = 4;
+            else if (object.surface == "Rock") tile = object.atmosphere == "Oxygen" ? 1 : object.atmosphere == "None" ? 2 : 5;
+        }
+        if (tile >= 0)
+            if (auto sp = cell("Pictures/Game/Screens/Worlds.png",tile,192,192,false)) return sp;
+    }
+    return portrait ? planetPortrait(picture) : planet(picture,colorKey);
+}
 
 Sprite Art::planetPortrait(int picture) { return image(std::format("Pictures/Planets/p{:04d}.bmp", picture + 1)); }
 

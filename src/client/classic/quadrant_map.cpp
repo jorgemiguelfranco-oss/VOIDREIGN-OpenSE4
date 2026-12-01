@@ -1,3 +1,4 @@
+#include "client/classic/atlas_projection.hpp"
 #include "client/classic/quadrant_map.hpp"
 
 #include "client/classic/map_style.hpp"
@@ -107,12 +108,14 @@ QuadrantMapResult quadrantMap(UiContext& ui, const char* id, Vec2 frameSize, con
     const bool boxClicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(o, {o.x + size.x, o.y + size.y}, true);
-    dl->AddRectFilled(o, {o.x + size.x, o.y + size.y}, IM_COL32_BLACK);
+    const bool atlas = ui.art.orbitalTheme();
+    dl->AddRectFilled(o,{o.x+size.x,o.y+size.y},atlas ? IM_COL32(8,21,28,255) : IM_COL32_BLACK);
 
     // Always 68 × 47 cells (§2.6), whole frame pixels each, centred in the box.
     const map_style::GridCell gc = map_style::gridCell(int(frameSize.x), int(frameSize.y));
-    const float cw = ui.px(float(gc.w)), ch = ui.px(float(gc.h));
-    const ImVec2 m{std::floor(o.x + (size.x - cw * map_style::kGridColumns) * 0.5f), std::floor(o.y + (size.y - ch * map_style::kGridRows) * 0.5f)};
+    const auto chart = fitAtlas({{12,14},frameSize-Vec2{12,14}},g.systems);
+    const float cw = ui.px(atlas ? chart.cw : float(gc.w)), ch = ui.px(atlas ? chart.ch : float(gc.h));
+    const ImVec2 m = atlas ? ImVec2{o.x+ui.px(chart.origin.x),o.y+ui.px(chart.origin.y)} : ImVec2{std::floor(o.x + (size.x - cw * map_style::kGridColumns) * 0.5f), std::floor(o.y + (size.y - ch * map_style::kGridRows) * 0.5f)};
     auto cellOf = [&](game::SystemId sys) {
         const game::GalaxyPos p = g.system(sys).position;
         return ImVec2{m.x + float(p.x) * cw, m.y + float(p.y) * ch};
@@ -122,13 +125,26 @@ QuadrantMapResult quadrantMap(UiContext& ui, const char* id, Vec2 frameSize, con
         return ImVec2{c.x + cw * 0.5f, c.y + ch * 0.5f};
     };
     const ImU32 grid = col(map_style::kGrid);
+    if (atlas) {
+        if (const Sprite dust = ui.art.image("Pictures/Game/Screens/AtlasDust.jpg",false))
+            dl->AddImage(ImTextureRef(static_cast<ImTextureID>(dust.tex.value)),o,{o.x+size.x,o.y+size.y},
+                         {0,0},{1,1},IM_COL32(162,185,192,255));
+        if (ui.options().galaxyGridLines) {
+            for (int i=1;i<8;++i) {
+                const float x=o.x+size.x*float(i)/8;
+                dl->AddLine({x,o.y},{x,o.y+ui.px(7)},IM_COL32(125,149,154,220));
+            }
+        }
+    } else {
     for (int x = 0; x <= map_style::kGridColumns; ++x)
         dl->AddLine({m.x + float(x) * cw, m.y}, {m.x + float(x) * cw, m.y + float(map_style::kGridRows) * ch}, grid);
     for (int y = 0; y <= map_style::kGridRows; ++y)
         dl->AddLine({m.x, m.y + float(y) * ch}, {m.x + float(map_style::kGridColumns) * cw, m.y + float(y) * ch}, grid);
 
+    }
+
     // Warp lines from explored systems; a link to an unexplored one is a stub two cells long.
-    const ImU32 warp = col(map_style::kWarpLine);
+    const ImU32 warp = atlas ? IM_COL32(104,150,151,255) : col(map_style::kWarpLine);
     for (const game::SpaceObject& w : g.objects) {
         if (!opt.warpLines || w.kind != game::ObjectKind::WarpPoint || !w.destination.valid() || !me.hasExplored(w.system)) continue;
         const game::SystemId to = g.object(w.destination).system;
@@ -163,7 +179,7 @@ QuadrantMapResult quadrantMap(UiContext& ui, const char* id, Vec2 frameSize, con
     const float thick = std::max(1.0f, ui.px(1));
     ImFont* font = ui.fonts.medium ? ui.fonts.medium : ImGui::GetFont();
     const float fs = std::max(ui.px(10), 9.0f);
-    const ImU32 cyan = col(map_style::kHover);
+    const ImU32 cyan = atlas ? IM_COL32(198,226,223,255) : col(map_style::kHover);
     auto centeredText = [&](ImVec2 c, float dy, ImU32 color, const std::string& str) {
         const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, str.c_str());
         dl->AddText(font, fs, {c.x - ts.x * 0.5f, c.y + dy}, color, str.c_str());
@@ -183,7 +199,10 @@ QuadrantMapResult quadrantMap(UiContext& ui, const char* id, Vec2 frameSize, con
             sym = map_style::claimedSymbol(me.hasExplored(sys.id), by);
         }
         const ImU32 c = sym.empire ? empireColor(s, *sym.empire) : col(sym.rgb);
-        switch (sym.shape) {
+        if (atlas && !me.hasExplored(sys.id) && !sym.outerRing && sym.shape == map_style::Shape::Ring) {
+            dl->AddCircleFilled(p,r,IM_COL32(6,16,22,255));
+            dl->AddCircleFilled(p,std::max(ui.px(2),r*.62f),IM_COL32(178,199,205,255));
+        } else switch (sym.shape) {
             case map_style::Shape::Triangle:
                 dl->AddTriangleFilled({cell.x, cell.y + ch}, {cell.x + cw, cell.y + ch}, {cell.x + cw * 0.5f, cell.y}, c);
                 break;
@@ -204,7 +223,12 @@ QuadrantMapResult quadrantMap(UiContext& ui, const char* id, Vec2 frameSize, con
             dl->AddCircle(p, r + ui.px(4), empireColor(s, me.id), 0, thick);
         if (std::find(opt.highlight.begin(), opt.highlight.end(), sys.id) != opt.highlight.end())
             dl->AddCircle(p, r + ui.px(4), cyan, 0, thick);
-        if (current) dl->AddCircle(p, r + ui.px(2), c, 0, thick);
+        if (current && atlas) {
+            ui.tag("atlas:current",{p.x-r,p.y-r},{p.x+r,p.y+r});
+            const float d = r+ui.px(5);
+            const ImVec2 points[]{{p.x,p.y-d},{p.x+d,p.y},{p.x,p.y+d},{p.x-d,p.y}};
+            dl->AddPolyline(points,4,IM_COL32(241,196,117,255),thick*1.6f,ImDrawFlags_Closed);
+        } else if (current) dl->AddCircle(p, r + ui.px(2), c, 0, thick);
         if (out.hovered && *out.hovered == sys.id) dl->AddCircle(p, r + ui.px(2), cyan, 0, thick);
         if (opt.names && me.hasExplored(sys.id)) centeredText(p, r + ui.px(1), cyan, sys.name);
         for (const auto& [tagged, tag] : opt.tags)

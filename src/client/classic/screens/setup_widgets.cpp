@@ -63,7 +63,10 @@ void drawStarfield(MenuContext& ctx) {
 
 SetupArea::SetupArea(MenuContext& ctx, const char* window, const char* title, Decoration decoration)
     : ctx_(ctx), origin_{std::floor((frameW() - kAreaW) * 0.5f), std::floor((frameH() - kAreaH) * 0.5f)} {
-    drawStarfield(ctx);
+    if (ctx.art.orbitalTheme()) {
+        introBackground(ctx);
+        ImGui::GetBackgroundDrawList()->AddRectFilled({0,0},ImGui::GetIO().DisplaySize,IM_COL32(3,10,14,205));
+    } else drawStarfield(ctx);
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -77,6 +80,11 @@ SetupArea::SetupArea(MenuContext& ctx, const char* window, const char* title, De
     ImDrawList* dl = ImGui::GetWindowDrawList();
     // The screen's name in white in the title font at (1,1).
     text({1, 1}, title, kWhite, Face::Title);
+    if (ctx.art.orbitalTheme()) {
+        dl->AddRectFilled(at(kFrameMin),at(kFrameMax),IM_COL32(12,23,28,246));
+        dl->AddLine(at(kFrameMin),at({kFrameMax.x,kFrameMin.y}),IM_COL32(174,151,108,255));
+        return;
+    }
     // The content frame: an outer #647EC7 line, an inner #4F65A2 line 2 px
     // inside it, hatched pieces in the corners.
     const float lw = lineWidth(painter()), h = lw * 0.5f;
@@ -200,6 +208,7 @@ bool SetupArea::pageButton(int slot, const char* label, bool current) {
     // One every 30 px from area y 22, x 2–204, 26 px tall (spec 07 session 5).
     const Vec2 a{2, 22 + 30.0f * float(slot)}, b{205, a.y + 26};
     place(a);
+    if (ctx_.art.orbitalTheme()) return classicButton(painter(),label,b-a,1,current);
     ImGui::PushID(label);
     const bool clicked = ImGui::InvisibleButton("##page", size(b - a));
     ImGui::PopID();
